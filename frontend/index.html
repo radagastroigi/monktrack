@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MonkTrack — Durable Goal, Activity & Time OS</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    body { background: #FAF9F6; color: #161514; font-family: Inter, system-ui, sans-serif; }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .card { background: #FFFFFF; border: 1px solid #E5E0D8; }
+    .btn-primary { background: #161514; color: #FAF9F6; }
+    .btn-primary:hover { background: #A94D28; }
+    .btn-ghost { background: #FFFFFF; border: 1px solid #E5E0D8; color: #161514; }
+    .btn-ghost:hover { background: #F3F0EA; }
+    .nav-active { background: #161514; color: #FAF9F6; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Auth Screen -->
+  <div id="authScreen" class="fixed inset-0 z-50 bg-[#FAF9F6] flex items-center justify-center p-4">
+    <div class="card rounded-2xl w-full max-w-md p-6 space-y-5 shadow-sm">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="w-7 h-7 rounded-lg bg-[#161514] text-white flex items-center justify-center text-xs font-bold">M</span>
+          <h1 class="text-lg font-semibold tracking-tight">MonkTrack</h1>
+        </div>
+        <p class="mt-1.5 text-xs text-[#5C5852]">
+          Define your goals, list daily time or counter activities (e.g. 1000 apps in 1000 days), and measure exactly how close you are.
+        </p>
+      </div>
+
+      <div id="googleOAuthBlock" class="hidden space-y-2">
+        <a href="/api/auth/google/login" class="w-full btn-primary rounded-xl py-2.5 text-xs font-medium flex items-center justify-center gap-2">
+          Continue with Google (OAuth 2.0 + PKCE)
+        </a>
+        <div class="text-center text-[11px] text-[#5C5852]">or use email &amp; password</div>
+      </div>
+      <div id="googleOAuthHint" class="rounded-xl bg-[#F3F0EA] p-3 text-[11px] text-[#5C5852]">
+        <b>Google OAuth 2.0 + PKCE Ready:</b> Set <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> in <code>.env</code> to enable one-click Google sign-in. Use local sign-in below right now.
+      </div>
+
+      <form id="authForm" class="space-y-3">
+        <input id="authName" type="text" placeholder="Your name (for new accounts)" class="w-full rounded-xl border border-[#E5E0D8] px-3 py-2 text-sm" />
+        <input id="authEmail" type="email" required placeholder="Email address" class="w-full rounded-xl border border-[#E5E0D8] px-3 py-2 text-sm" />
+        <input id="authPassword" type="password" required minlength="6" placeholder="Password (6+ chars)" class="w-full rounded-xl border border-[#E5E0D8] px-3 py-2 text-sm" />
+        <div id="authError" class="hidden text-xs text-red-600"></div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="submit" data-mode="login" class="btn-primary rounded-xl py-2.5 text-xs font-medium">Sign In</button>
+          <button type="submit" data-mode="register" class="btn-ghost rounded-xl py-2.5 text-xs font-medium">Create Account</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#E5E0D8]">
+    <div class="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="w-7 h-7 rounded-lg bg-[#161514] text-white flex items-center justify-center text-xs font-bold shrink-0">M</span>
+        <span class="font-semibold text-sm truncate">MonkTrack</span>
+      </div>
+      <nav class="flex items-center gap-1 bg-[#F3F0EA] p-1 rounded-xl">
+        <button data-nav="dashboard" class="nav-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium">Dashboard</button>
+        <button data-nav="today" class="nav-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium">Today</button>
+        <button data-nav="setup" class="nav-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium">+ Goal Setup</button>
+        <button data-nav="analytics" class="nav-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium">Analytics</button>
+      </nav>
+      <div class="flex items-center gap-2 shrink-0">
+        <span id="userBadge" class="hidden sm:inline text-xs text-[#5C5852]"></span>
+        <button id="logoutBtn" class="btn-ghost rounded-lg px-2.5 py-1.5 text-xs font-medium">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden rounded-xl bg-[#161514] text-white px-4 py-2.5 text-xs shadow-lg"></div>
+
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-5 space-y-5">
+    <!-- TAB: DASHBOARD -->
+    <section id="view-dashboard" class="space-y-5">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="card rounded-2xl p-4">
+          <div class="text-[11px] uppercase tracking-wider text-[#5C5852]">Goal Closeness</div>
+          <div id="kpiCloseness" class="mt-1 text-2xl font-semibold tabular">0%</div>
+          <div class="text-xs text-[#5C5852]">across active goals</div>
+        </div>
+        <div class="card rounded-2xl p-4">
+          <div class="text-[11px] uppercase tracking-wider text-[#5C5852]">Time Today</div>
+          <div id="kpiTimeToday" class="mt-1 text-2xl font-semibold tabular">0m</div>
+          <div id="kpiTimeTarget" class="text-xs text-[#5C5852]">of 0m target</div>
+        </div>
+        <div class="card rounded-2xl p-4">
+          <div class="text-[11px] uppercase tracking-wider text-[#5C5852]">Counters Today</div>
+          <div id="kpiCountToday" class="mt-1 text-2xl font-semibold tabular">0</div>
+          <div id="kpiCountTarget" class="text-xs text-[#5C5852]">of 0 target</div>
+        </div>
+        <div class="card rounded-2xl p-4">
+          <div class="text-[11px] uppercase tracking-wider text-[#5C5852]">Durable Logs</div>
+          <div id="kpiTotalLogs" class="mt-1 text-2xl font-semibold tabular">0</div>
+          <div class="text-xs text-[#5C5852]">saved in SQLite WAL</div>
+        </div>
+      </div>
+      <div id="dashboardGoalsGrid" class="space-y-4"></div>
+    </section>
+
+    <!-- TAB: TODAY -->
+    <section id="view-today" class="hidden space-y-4">
+      <div class="card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-semibold">Live Stopwatch (Time Activities)</h2>
+          <p class="text-xs text-[#5C5852]">Pick a time activity, run the timer, and save directly to durable storage.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="timerActSelect" class="rounded-xl border border-[#E5E0D8] px-3 py-1.5 text-xs bg-white"></select>
+          <span id="timerClock" class="text-xl font-semibold tabular px-2">00:00</span>
+          <button id="timerToggleBtn" class="btn-primary rounded-xl px-3.5 py-1.5 text-xs font-medium">Start</button>
+          <button id="timerSaveBtn" class="btn-ghost rounded-xl px-3 py-1.5 text-xs font-medium">Save</button>
+        </div>
+      </div>
+      <div id="todayList" class="space-y-3"></div>
+    </section>
+
+    <!-- TAB: GUIDED GOAL & ACTIVITY SETUP -->
+    <section id="view-setup" class="hidden">
+      <div class="card rounded-2xl p-6 max-w-2xl mx-auto space-y-5">
+        <div>
+          <h2 class="text-base font-semibold">Step 1: Define Your Goal &amp; Its Daily Activities</h2>
+          <p class="text-xs text-[#5C5852]">Mix Time activities (e.g. 60m/day toward 100h) and Counter activities (e.g. 1 app/day toward 1000 apps).</p>
+        </div>
+        <form id="goalWizardForm" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-medium text-[#5C5852] mb-1">Goal Name</label>
+              <input id="wizTitle" required placeholder="e.g. Build 1000 Applications in 1000 Days" class="w-full rounded-xl border border-[#E5E0D8] px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-[#5C5852] mb-1">Why (Motivation)</label>
+              <input id="wizWhy" placeholder="Master full-stack product shipping" class="w-full rounded-xl border border-[#E5E0D8] px-3 py-2 text-sm" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-xs font-medium text-[#5C5852] mb-1">Target Date</label>
+                <input id="wizDate" type="date" class="w-full rounded-xl border border-[#E5E0D8] px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-[#5C5852] mb-1">Color</label>
+                <select id="wizColor" class="w-full rounded-xl border border-[#E5E0D8] px-2 py-2 text-sm bg-white">
+                  <option value="#A94D28">Terracotta</option>
+                  <option value="#2F6F4E">Forest</option>
+                  <option value="#2B5B84">Slate Blue</option>
+                  <option value="#7C4D8A">Plum</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold uppercase tracking-wider text-[#5C5852]">Step 2: Activities for This Goal</span>
+              <button type="button" id="addWizRowBtn" class="text-xs font-medium text-[#A94D28] hover:underline">+ Add Another Activity</button>
+            </div>
+            <div id="wizActivityRows" class="space-y-2.5"></div>
+          </div>
+
+          <button type="submit" class="btn-primary w-full rounded-xl py-2.5 text-sm font-medium">Save Goal &amp; Start Tracking</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- TAB: ANALYTICS & PRIVACY -->
+    <section id="view-analytics" class="hidden space-y-5">
+      <div class="card rounded-2xl p-5">
+        <h2 class="text-sm font-semibold mb-1">Last 14 Days Daily Effort</h2>
+        <p class="text-xs text-[#5C5852] mb-3">Real time (minutes) and counter units logged every day.</p>
+        <div class="relative h-64 w-full"><canvas id="trendChart"></canvas></div>
+      </div>
+
+      <div class="card rounded-2xl p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold">Audit &amp; Daily Log Ledger</h2>
+          <div class="flex gap-2">
+            <button id="exportBtn" class="btn-ghost rounded-xl px-3 py-1.5 text-xs font-medium">Export JSON</button>
+            <button id="eraseAccountBtn" class="rounded-xl border border-red-200 bg-red-50 text-red-700 px-3 py-1.5 text-xs font-medium">DPDP Erase Account</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-[#E5E0D8] text-[#5C5852]">
+                <th class="py-2 pr-3">Date</th>
+                <th class="py-2 pr-3">Goal</th>
+                <th class="py-2 pr-3">Activity</th>
+                <th class="py-2 pr-3">Logged</th>
+                <th class="py-2 pr-3">Note</th>
+                <th class="py-2 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="logsTableBody" class="divide-y divide-[#F3F0EA]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
